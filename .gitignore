@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Local secrets & runtime state (NEVER commit)
+.env
+*.env
+!*.env.example
+state/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+
+# Build artifacts & OS files
+*.zip
+.DS_Store
+Thumbs.db

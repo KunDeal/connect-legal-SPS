@@ -1,0 +1,10 @@
+name: legal-docs
+version: 0.5.0
+description: Authorized browser search and collection of regulations, court decisions, and legal articles
+kind: standalone
+provides_tools:
+  - docsearch_check
+  - docsearch_start_connection
+  - docsearch_start_search
+  - docsearch_start_collection
+  - docsearch_job_status

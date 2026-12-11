@@ -1,0 +1,4 @@
+interface:
+  display_name: "Legal Reference Browser"
+  short_description: "Headless-поиск и выгрузка правовых документов"
+  default_prompt: "Используй $connect-legal-browser-service: установи ZIP в Hermes без реквизитов, спроси название моей справочно-правовой системы, безопасно подключи аккаунт и предложи поиск практики, НПА или публикаций с сохранением в DOCX/PDF/Markdown."
