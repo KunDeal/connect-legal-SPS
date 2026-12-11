@@ -135,6 +135,48 @@ class PolicyAndConfigTests(unittest.TestCase):
             config = PluginConfig.load(root)
             self.assertFalse(config.credential_pairs_complete())
 
+    def test_search_limit_up_to_30_while_collection_stays_capped_at_10(self):
+        import schemas
+
+        self.assertEqual(schemas.DOCSEARCH_START_SEARCH["parameters"]["properties"]["limit"]["maximum"], 30)
+        self.assertEqual(validate_limit(1, 30), 1)
+        self.assertEqual(validate_limit(30, 30), 30)
+        self.assertEqual(validate_limit(30, 50), 30)
+        with self.assertRaises(PolicyError):
+            validate_limit(31, 30)
+        with self.assertRaises(PolicyError):
+            validate_limit(0, 30)
+
+        ids_11 = [f"{i:012x}" for i in range(11)]
+        with self.assertRaises(PolicyError):
+            validate_candidate_ids(ids_11, 30)
+        self.assertEqual(len(validate_candidate_ids(ids_11[:10], 30)), 10)
+
+    def test_v5_config_defaults_and_clamping(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            default_cfg = PluginConfig.load(root)
+            self.assertEqual(default_cfg.max_search_candidates, 30)
+            self.assertEqual(default_cfg.search_timeout_seconds, 75.0)
+
+            (root / ".env").write_text(
+                "LEGAL_DOCS_MAX_SEARCH_CANDIDATES=999\n"
+                "LEGAL_DOCS_SEARCH_TIMEOUT_SECONDS=5\n",
+                encoding="utf-8",
+            )
+            clamped = PluginConfig.load(root)
+            self.assertEqual(clamped.max_search_candidates, 30)
+            self.assertEqual(clamped.search_timeout_seconds, 15.0)
+
+            (root / ".env").write_text(
+                "LEGAL_DOCS_MAX_SEARCH_CANDIDATES=20\n"
+                "LEGAL_DOCS_SEARCH_TIMEOUT_SECONDS=250\n",
+                encoding="utf-8",
+            )
+            clamped_hi = PluginConfig.load(root)
+            self.assertEqual(clamped_hi.max_search_candidates, 20)
+            self.assertEqual(clamped_hi.search_timeout_seconds, 180.0)
+
 
 if __name__ == "__main__":
     unittest.main()

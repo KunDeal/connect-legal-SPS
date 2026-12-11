@@ -42,8 +42,8 @@ DOCSEARCH_START_SEARCH = {
             "limit": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 10,
-                "description": "Максимум кандидатов, обычно 5",
+                "maximum": 30,
+                "description": "Максимум кандидатов (1–30), обычно 5–10; для широких или шумных запросов 15–30",
             },
         },
         "required": ["query", "document_kind", "limit"],

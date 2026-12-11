@@ -41,23 +41,36 @@ def _validate_user_document(path: Path, output_format: str) -> None:
             raise LegalDocsUiError("invalid_output", "Collected DOCX is invalid") from exc
 
 
-def _account_failure(errors: List[Dict[str, str]]) -> LegalDocsUiError:
+def _account_failure(
+    errors: List[Dict[str, str]], *, has_secondary: bool = False
+) -> LegalDocsUiError:
     if len(errors) == 1:
-        return LegalDocsUiError(errors[0]["code"], errors[0]["message"])
+        code = errors[0]["code"]
+        message = errors[0]["message"]
+        if code == "account_in_use" and not has_secondary:
+            message += (
+                " You can also configure a separate account via"
+                " LEGAL_DOCS_SECONDARY_LOGIN in .env to avoid session conflicts."
+            )
+        return LegalDocsUiError(code, message)
     summary = ", ".join(
         "{0}:{1}".format(row["account_slot"], row["code"]) for row in errors
     )
-    return LegalDocsUiError(
-        "accounts_exhausted",
-        "All configured LegalDocs accounts were unavailable ({0})".format(summary),
-    )
+    message = "All configured LegalDocs accounts were unavailable ({0})".format(summary)
+    if any(row.get("code") == "account_in_use" for row in errors):
+        message += (
+            ". Check all devices, browsers, and open tabs, click Logout in any"
+            " active session, wait 1-2 minutes, and retry."
+        )
+    return LegalDocsUiError("accounts_exhausted", message)
 
 
 async def _open_authenticated_adapter(
     config: PluginConfig, preferred_slot: str = ""
 ) -> tuple[LegalDocsUiAdapter, str]:
     errors: List[Dict[str, str]] = []
-    for account in config.configured_accounts(preferred_slot):
+    accounts = config.configured_accounts(preferred_slot)
+    for account in accounts:
         adapter = LegalDocsUiAdapter(account)
         await adapter.__aenter__()
         try:
@@ -76,7 +89,7 @@ async def _open_authenticated_adapter(
             )
     if not errors:
         raise LegalDocsUiError("credentials_required", "No complete account pair is configured")
-    raise _account_failure(errors)
+    raise _account_failure(errors, has_secondary=len(accounts) > 1)
 
 
 async def _search(job: Dict[str, Any], config: PluginConfig, store: JobStore) -> Dict[str, Any]:
@@ -95,7 +108,8 @@ async def _search(job: Dict[str, Any], config: PluginConfig, store: JobStore) ->
     candidates = []
     search_evidence: Dict[str, Any] = {}
     account_slot = ""
-    for account in config.configured_accounts():
+    accounts = config.configured_accounts()
+    for account in accounts:
         try:
             async with LegalDocsUiAdapter(account) as adapter:
                 candidates = await adapter.search(spec)
@@ -115,7 +129,7 @@ async def _search(job: Dict[str, Any], config: PluginConfig, store: JobStore) ->
     if not account_slot:
         if not account_errors:
             raise LegalDocsUiError("credentials_required", "No complete account pair is configured")
-        raise _account_failure(account_errors)
+        raise _account_failure(account_errors, has_secondary=len(accounts) > 1)
     search_id = "search-" + uuid.uuid4().hex[:14]
     payload = {
         "search_id": search_id,
@@ -317,7 +331,8 @@ async def _connect(
         progress={"stage": "verifying_connection", "current": 0, "total": 1},
     )
     errors: List[Dict[str, str]] = []
-    for account in config.configured_accounts():
+    accounts = config.configured_accounts()
+    for account in accounts:
         try:
             async with LegalDocsUiAdapter(account) as adapter:
                 observation = await adapter.verify_connection()
@@ -342,7 +357,7 @@ async def _connect(
             )
     if not errors:
         raise LegalDocsUiError("credentials_required", "No complete account pair is configured")
-    raise _account_failure(errors)
+    raise _account_failure(errors, has_secondary=len(accounts) > 1)
 
 
 async def run_job(job_id: str, config: PluginConfig = None) -> Dict[str, Any]:

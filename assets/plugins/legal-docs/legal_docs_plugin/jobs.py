@@ -83,6 +83,25 @@ class JobStore:
         self.searches_dir = config.state_dir / "searches"
         self.logs_dir = config.plugin_dir / "logs"
 
+    def ensure_idle(self) -> None:
+        """Fail fast with ``busy`` if another job is currently queued or running."""
+        if not self.jobs_dir.is_dir():
+            return
+        for path in self.jobs_dir.glob("*.json"):
+            try:
+                job = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if job.get("status") in TERMINAL_STATES:
+                continue
+            if process_alive(job.get("pid")):
+                raise PolicyError(
+                    "busy",
+                    "Another LegalDocs job ({0}) is already running; wait for it to finish".format(
+                        job.get("job_id", "unknown")
+                    ),
+                )
+
     def new_job(self, operation: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         job_id = "{0}-{1}".format(operation, uuid.uuid4().hex[:12])
         job = {

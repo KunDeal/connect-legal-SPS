@@ -1,5 +1,5 @@
 name: legal-docs
-version: 0.5.0
+version: 0.6.0
 description: Authorized browser search and collection of regulations, court decisions, and legal articles
 kind: standalone
 provides_tools:

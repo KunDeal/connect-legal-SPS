@@ -111,6 +111,8 @@ class PluginConfig:
     account_slot: str = "primary"
     login_url: str = ""
     allowed_hosts: tuple[str, ...] = ()
+    max_search_candidates: int = 30
+    search_timeout_seconds: float = 75.0
 
     @classmethod
     def load(cls, plugin_dir: Optional[Path] = None) -> "PluginConfig":
@@ -120,6 +122,8 @@ class PluginConfig:
 
         raw_interval = _env_value(file_values, "LEGAL_DOCS_MIN_INTERVAL_SECONDS", "3.0")
         raw_max = _env_value(file_values, "LEGAL_DOCS_MAX_DOCUMENTS", "10")
+        raw_max_search = _env_value(file_values, "LEGAL_DOCS_MAX_SEARCH_CANDIDATES", "30")
+        raw_search_timeout = _env_value(file_values, "LEGAL_DOCS_SEARCH_TIMEOUT_SECONDS", "75.0")
         try:
             interval = max(2.0, min(float(raw_interval), 30.0))
         except ValueError:
@@ -128,6 +132,14 @@ class PluginConfig:
             max_documents = max(1, min(int(raw_max), 10))
         except ValueError:
             max_documents = 10
+        try:
+            max_search_candidates = max(1, min(int(raw_max_search), 30))
+        except ValueError:
+            max_search_candidates = 30
+        try:
+            search_timeout_seconds = max(15.0, min(float(raw_search_timeout), 180.0))
+        except ValueError:
+            search_timeout_seconds = 75.0
 
         raw_output = _env_value(file_values, "LEGAL_DOCS_OUTPUT_DIR")
         output_dir = (
@@ -163,6 +175,8 @@ class PluginConfig:
             headless=is_truthy(_env_value(file_values, "LEGAL_DOCS_HEADLESS", "yes")),
             min_interval_seconds=interval,
             max_documents=max_documents,
+            max_search_candidates=max_search_candidates,
+            search_timeout_seconds=search_timeout_seconds,
             profile_dir=state_dir / "browser-profile",
             state_dir=state_dir,
             output_dir=output_dir.resolve(),

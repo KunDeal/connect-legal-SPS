@@ -18,6 +18,12 @@ REGULATION_PATTERNS = re.compile(
     r"президент|приказ|постановление\s+(?:правительства|пленума)|распоряжение|нормативн)\b",
     re.IGNORECASE,
 )
+GOVERNMENT_REGULATION_RE = re.compile(
+    r"(?:^\s*[\"«]?(?:федеральн(?:ый|ого)\s+закон|закон\s+(?:рф|российской)|"
+    r"указ\s+президент|приказ|распоряжение|конституци(?:я|и))|"
+    r"\bпостановлени[ея]\s+правительства\b)",
+    re.IGNORECASE,
+)
 ARTICLE_PREFIXES = re.compile(
     r"^[\s\"«]*(статья|комментарий|интервью|публикация|мнение)\s*[:.]",
     re.IGNORECASE,
@@ -68,6 +74,8 @@ def classify_document(text: str) -> str:
         return "article"
     if UNSUPPORTED_SECONDARY_PREFIXES.search(normalized):
         return "other"
+    if GOVERNMENT_REGULATION_RE.search(normalized):
+        return "regulation"
     court = bool(COURT_PATTERNS.search(normalized))
     regulation = bool(REGULATION_PATTERNS.search(normalized))
     if court and not regulation:

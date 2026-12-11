@@ -61,6 +61,12 @@ chmod 600 ~/.hermes/plugins/legal-docs/.env
 - `LEGAL_DOCS_LOGIN_URL` — полный HTTPS-адрес страницы входа вашего сервиса;
 - `LEGAL_DOCS_LOGIN` / `LEGAL_DOCS_PASSWORD` — ваши локальные учётные данные.
 
+Опциональные переменные (см. `.env.example`):
+- `LEGAL_DOCS_SECONDARY_LOGIN` / `LEGAL_DOCS_SECONDARY_PASSWORD` — второй аккаунт для автоматического fallback при `account_in_use`;
+- `LEGAL_DOCS_MAX_SEARCH_CANDIDATES` — лимит кандидатов в поиске (1–30, по умолчанию 30);
+- `LEGAL_DOCS_MAX_DOCUMENTS` — лимит выгрузки в `collect` за один запуск (1–10, по умолчанию 10; больше 10 скачиваются последовательными батчами);
+- `LEGAL_DOCS_SEARCH_TIMEOUT_SECONDS` — таймаут ожидания серверного поиска (15–180 с, по умолчанию 75).
+
 После этого перезапустите Hermes — появятся инструменты плагина (`docsearch_check`, `docsearch_start_search`, `docsearch_start_collection`, `docsearch_job_status`).
 
 ---
@@ -101,11 +107,11 @@ chmod 600 .env
 # Проверка входа и сохранение браузерной сессии
 .venv/bin/python scripts/legal_docs_cli.py connect
 
-# Поиск кандидатов (regulation | court_decision | article | both)
+# Поиск кандидатов (regulation | court_decision | article | both; limit 1–30)
 .venv/bin/python scripts/legal_docs_cli.py search \
   --query "ст 395 ГК РФ" \
   --kind regulation \
-  --limit 5
+  --limit 10
 
 # Ожидание завершения задачи (search или collect)
 .venv/bin/python scripts/legal_docs_cli.py status --job-id <JOB_ID> --wait 120

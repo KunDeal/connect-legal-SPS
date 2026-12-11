@@ -88,6 +88,8 @@ def docsearch_check(_args: dict = None, **_kwargs: Any) -> str:
             ),
             "output_dir": str(config.output_dir),
             "max_documents": config.max_documents,
+            "max_search_candidates": config.max_search_candidates,
+            "search_timeout_seconds": config.search_timeout_seconds,
             "browser_mode": "headless" if config.headless else "visible",
             "online_session_verified": connection_attested,
             "connection_state": (
@@ -121,6 +123,7 @@ def docsearch_start_connection(_args: dict = None, **_kwargs: Any) -> str:
                 "credentials_required", "Configure a complete LegalDocs account pair"
             )
         store = JobStore(config)
+        store.ensure_idle()
         job = store.new_job("connect", {})
         pid = store.launch(job["job_id"])
         return _emit(
@@ -148,9 +151,10 @@ def docsearch_start_search(args: dict, **_kwargs: Any) -> str:
         request = {
             "query": validate_query(args.get("query")),
             "document_kind": validate_kind(args.get("document_kind")),
-            "limit": validate_limit(args.get("limit"), config.max_documents),
+            "limit": validate_limit(args.get("limit"), config.max_search_candidates),
         }
         store = JobStore(config)
+        store.ensure_idle()
         job = store.new_job("search", request)
         pid = store.launch(job["job_id"])
         return _emit(
@@ -171,6 +175,7 @@ def docsearch_start_collection(args: dict, **_kwargs: Any) -> str:
     try:
         config = PluginConfig.load(PLUGIN_DIR)
         store = JobStore(config)
+        store.ensure_idle()
         search_id = validate_job_id(args.get("search_id"))
         search = store.read_search(search_id)
         candidate_ids = validate_candidate_ids(

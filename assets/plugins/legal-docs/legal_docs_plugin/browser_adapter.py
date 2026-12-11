@@ -148,7 +148,15 @@ INVALID_CREDENTIALS_RE = re.compile(
     re.IGNORECASE,
 )
 SEARCH_PROGRESS_RE = re.compile(r"\bпоиск\s+документ(?:а|ов)?\s*\.{0,3}", re.IGNORECASE)
-LOGOUT_RE = re.compile(r"^\s*(?:выйти|сменить\s+пользователя)\s*$", re.IGNORECASE)
+EMPTY_RESULTS_RE = re.compile(
+    r"(?:список\s+не\s+содержит\s+документов|документы\s+не\s+найдены)",
+    re.IGNORECASE,
+)
+SEARCH_REMAINING_SECTIONS_RE = re.compile(
+    r"^\s*искать\s+по\s+оставшимся\s+разделам\s*$",
+    re.IGNORECASE,
+)
+LOGOUT_RE = re.compile(r"^\s*(?:выйти|выход|сменить\s+пользователя)\s*$", re.IGNORECASE)
 
 
 def detect_access_restriction(text: str) -> Optional[Tuple[str, str]]:
@@ -156,7 +164,8 @@ def detect_access_restriction(text: str) -> Optional[Tuple[str, str]]:
     if ACCOUNT_IN_USE_RE.search(text or ""):
         return (
             "account_in_use",
-            "The LegalDocs account is active in another session; close it and retry",
+            "The LegalDocs account is active in another session (another device, browser tab,"
+            " or desktop app). Click Logout in that session, wait 1-2 minutes, and retry.",
         )
     if INVALID_CREDENTIALS_RE.search(text or ""):
         return (
@@ -251,7 +260,6 @@ class LegalDocsUiAdapter:
                         [
                             frame.get_by_role("link", name=LOGOUT_RE),
                             frame.get_by_role("button", name=LOGOUT_RE),
-                            frame.get_by_text(LOGOUT_RE, exact=True),
                         ]
                     )
                     if control is not None:
@@ -338,7 +346,7 @@ class LegalDocsUiAdapter:
             await self.save_diagnostics("browser-check")
         raise LegalDocsUiError(*restriction)
 
-    async def _wait_for_search_completion(self, timeout_seconds: float = 45.0) -> None:
+    async def _wait_for_search_completion(self, timeout_seconds: Optional[float] = None) -> None:
         """Wait for the server-side quick search instead of sampling its progress page.
 
         LegalDocs first renders a normal page with the text ``Поиск
@@ -346,12 +354,22 @@ class LegalDocsUiAdapter:
         ``domcontentloaded`` has already fired by then, so a fixed short sleep can
         mistake that intermediate page for an empty result set.
         """
-        deadline = time.monotonic() + timeout_seconds
+        effective_timeout = (
+            float(timeout_seconds)
+            if timeout_seconds is not None
+            else float(self.config.search_timeout_seconds)
+        )
+        started = time.monotonic()
+        deadline = started + effective_timeout
         loading_seen = False
+        remaining_clicked = False
+        last_frames = 0
         while time.monotonic() < deadline:
             page = await self._active_page()
             await self._raise_for_access_restrictions(page)
             loading = False
+            empty_seen = False
+            last_frames = len(page.frames)
             for frame in page.frames:
                 try:
                     body_text = await frame.locator("body").inner_text(timeout=1_500)
@@ -361,6 +379,8 @@ class LegalDocsUiAdapter:
                     loading = True
                     loading_seen = True
                     break
+                if EMPTY_RESULTS_RE.search(body_text):
+                    empty_seen = True
             if loading_seen and not loading:
                 await page.wait_for_timeout(350)
                 return
@@ -368,17 +388,46 @@ class LegalDocsUiAdapter:
             # observes the progress text. A real document link is sufficient
             # positive evidence that results are ready; the unchanged search
             # form alone is not.
+            has_doc_links = False
             try:
-                if await page.locator('a[href*="req=doc"]').count():
-                    await page.wait_for_timeout(350)
-                    return
+                has_doc_links = bool(await page.locator('a[href*="req=doc"]').count())
             except Exception:
-                pass
+                has_doc_links = False
+            if has_doc_links:
+                await page.wait_for_timeout(350)
+                return
+            if not loading and empty_seen:
+                if not remaining_clicked:
+                    remaining_btn = None
+                    for frame in [page.main_frame] + [f for f in page.frames if f != page.main_frame]:
+                        remaining_btn = await self._visible(
+                            [
+                                frame.get_by_role("link", name=SEARCH_REMAINING_SECTIONS_RE),
+                                frame.get_by_role("button", name=SEARCH_REMAINING_SECTIONS_RE),
+                                frame.get_by_text(SEARCH_REMAINING_SECTIONS_RE),
+                            ]
+                        )
+                        if remaining_btn is not None:
+                            break
+                    if remaining_btn is not None:
+                        remaining_clicked = True
+                        loading_seen = False
+                        await self._throttle()
+                        await remaining_btn.click(timeout=5_000)
+                        await page.wait_for_timeout(700)
+                        continue
+                await page.wait_for_timeout(350)
+                return
             await asyncio.sleep(0.5)
+        elapsed = round(time.monotonic() - started, 1)
         await self.save_diagnostics("search-timeout")
         raise LegalDocsUiError(
             "search_timeout",
-            "LegalDocs did not finish the server-side document search within 45 seconds",
+            "LegalDocs did not finish the server-side document search within"
+            " {0:.0f}s (elapsed={1}s, loading_seen={2}, frames={3})."
+            " Try narrowing or simplifying the query.".format(
+                effective_timeout, elapsed, loading_seen, last_frames
+            ),
         )
 
     async def authenticate(self) -> Dict[str, Any]:
@@ -661,7 +710,7 @@ class LegalDocsUiAdapter:
             await asyncio.sleep(0.5)
         await self.save_diagnostics("search-card-timeout")
         raise LegalDocsUiError(
-            "search_timeout",
+            "search_card_timeout",
             "LegalDocs did not finish loading the court-practice search card within 30 seconds",
         )
 
@@ -823,13 +872,14 @@ class LegalDocsUiAdapter:
                             except Exception:
                                 continue
                 await self._raise_for_access_restrictions(page)
-        quick_quota = max(1, spec.limit // 3)
+        quick_quota = min(max(1, spec.limit // 3), 5)
         for candidate in quick_candidates:
             if len(candidates) >= quick_quota:
                 break
             if candidate.candidate_id not in seen:
                 seen.add(candidate.candidate_id)
                 candidates.append(candidate)
+        leftovers: List[DocumentCandidate] = []
         branches_total = len(COURT_RESULT_BRANCHES)
         for branch_index, branch_name in enumerate(COURT_RESULT_BRANCHES):
             branches_left = branches_total - branch_index
@@ -858,13 +908,21 @@ class LegalDocsUiAdapter:
             for candidate in branch_candidates:
                 if candidate.candidate_id in seen:
                     continue
+                if branch_taken < branch_quota and len(candidates) < spec.limit:
+                    seen.add(candidate.candidate_id)
+                    candidates.append(candidate)
+                    branch_taken += 1
+                    if len(candidates) >= spec.limit:
+                        return candidates
+                else:
+                    leftovers.append(candidate)
+        # Second pass: top up from branch leftovers before falling back to the quick list.
+        for candidate in leftovers:
+            if len(candidates) >= spec.limit:
+                break
+            if candidate.candidate_id not in seen:
                 seen.add(candidate.candidate_id)
                 candidates.append(candidate)
-                branch_taken += 1
-                if len(candidates) >= spec.limit:
-                    return candidates
-                if branch_taken >= branch_quota:
-                    break
         # Top up from the quick list if branches were sparse.
         for candidate in quick_candidates:
             if len(candidates) >= spec.limit:
@@ -892,7 +950,7 @@ class LegalDocsUiAdapter:
         candidates: List[DocumentCandidate] = []
         seen = set()
         quick = await self._extract_active_candidates("article")
-        quick_quota = max(1, spec.limit // 3)
+        quick_quota = min(max(1, spec.limit // 3), 5)
         for candidate in quick:
             if len(candidates) >= quick_quota:
                 break
@@ -943,6 +1001,7 @@ class LegalDocsUiAdapter:
             pattern for pattern in ARTICLE_LEAF_BRANCHES
             if await find(page, pattern) is not None
         ]
+        leftovers: List[DocumentCandidate] = []
         for index, pattern in enumerate(leaves):
             if len(candidates) >= spec.limit:
                 break
@@ -967,11 +1026,18 @@ class LegalDocsUiAdapter:
             for candidate in fresh:
                 if candidate.candidate_id in seen:
                     continue
+                if taken < quota and len(candidates) < spec.limit:
+                    seen.add(candidate.candidate_id)
+                    candidates.append(candidate)
+                    taken += 1
+                else:
+                    leftovers.append(candidate)
+        for candidate in leftovers:
+            if len(candidates) >= spec.limit:
+                break
+            if candidate.candidate_id not in seen:
                 seen.add(candidate.candidate_id)
                 candidates.append(candidate)
-                taken += 1
-                if taken >= quota or len(candidates) >= spec.limit:
-                    break
         for candidate in quick:
             if len(candidates) >= spec.limit:
                 break
@@ -1036,6 +1102,7 @@ class LegalDocsUiAdapter:
             await search_box.fill(spec.query)
             query_readback = await search_box.input_value()
             if query_readback.strip() != spec.query.strip():
+                await self._raise_for_access_restrictions(await self._active_page())
                 raise LegalDocsUiError(
                     "query_not_applied", "LegalDocs quick search did not retain the query"
                 )

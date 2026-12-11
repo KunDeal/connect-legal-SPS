@@ -70,6 +70,32 @@ class BrowserAdapterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extract_text_from_docx(fake)
 
+    def test_account_failure_guidance_single_and_dual_account(self):
+        from legal_docs_plugin.worker import _account_failure
+
+        single_no_sec = _account_failure(
+            [{"account_slot": "primary", "code": "account_in_use", "message": "Account active."}],
+            has_secondary=False,
+        )
+        self.assertEqual(single_no_sec.code, "account_in_use")
+        self.assertIn("LEGAL_DOCS_SECONDARY_LOGIN", str(single_no_sec))
+
+        single_with_sec = _account_failure(
+            [{"account_slot": "primary", "code": "account_in_use", "message": "Account active."}],
+            has_secondary=True,
+        )
+        self.assertNotIn("LEGAL_DOCS_SECONDARY_LOGIN", str(single_with_sec))
+
+        both = _account_failure(
+            [
+                {"account_slot": "primary", "code": "account_in_use", "message": "busy"},
+                {"account_slot": "secondary", "code": "account_in_use", "message": "busy"},
+            ],
+            has_secondary=True,
+        )
+        self.assertEqual(both.code, "accounts_exhausted")
+        self.assertIn("click Logout", str(both))
+
 
 if __name__ == "__main__":
     unittest.main()

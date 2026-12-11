@@ -64,6 +64,24 @@ class ModelsAndParserTests(unittest.TestCase):
             "article",
         )
         self.assertEqual(classify_document("Статья 42. Авторские произведения"), "other")
+        self.assertEqual(
+            classify_document(
+                'Постановление Правительства РФ от 31.12.2020 N 2463 "Об утверждении Правил продажи товаров"'
+            ),
+            "regulation",
+        )
+        self.assertEqual(
+            classify_document(
+                'Постановление Правительства Москвы от 12.12.2023 N 2463-ПП'
+            ),
+            "regulation",
+        )
+        self.assertEqual(
+            classify_document(
+                'Постановление Пленума ВАС РФ от 22.10.1997 N 18'
+            ),
+            "court_decision",
+        )
 
     def test_extracts_only_legal_links(self):
         candidates = candidates_from_html(

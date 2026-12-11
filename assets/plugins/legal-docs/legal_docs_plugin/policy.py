@@ -72,10 +72,11 @@ def validate_limit(value: object, configured_max: int) -> int:
         limit = int(value)
     except (TypeError, ValueError):
         raise PolicyError("invalid_limit", "limit must be an integer")
-    if limit < 1 or limit > min(configured_max, 10):
+    upper = min(configured_max, 30)
+    if limit < 1 or limit > upper:
         raise PolicyError(
             "invalid_limit",
-            "limit must be between 1 and {0}".format(min(configured_max, 10)),
+            "limit must be between 1 and {0}".format(upper),
         )
     return limit
 
